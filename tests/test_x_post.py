@@ -2492,6 +2492,49 @@ def test_an_alert_that_cannot_go_out_is_logged_and_the_post_still_held(
     assert queued(state_home)[0]["error"] == "403 Forbidden: Duplicate content."
 
 
+@pytest.mark.parametrize(
+    "script, error",
+    [
+        ("echo first >&2; echo last >&2; echo >&2; exit 3", "sh exited with status 3: last"),
+        ("exit 3", "sh exited with status 3"),
+    ],
+    ids=["stderr", "silent"],
+)
+def test_an_alert_command_that_fails_is_logged_with_its_last_stderr_line_and_the_queue_goes_on(
+    api, credentials, config_home, clock, ids, state_home, capsys, script, error
+):
+    alert_in(config_home, f'"sh -c \'{script}\'"')
+    assert x_post.main(["--at", "+1h", "hello"]) == 0
+    assert x_post.main(["--at", "+2h", "again"]) == 0
+    clock["now"] += timedelta(hours=3)
+    api.post(API_URL, status=403, json={"title": "Forbidden", "detail": "Duplicate content."})
+    created(api)
+    assert x_post.main(["--send-due"]) == 1
+    logged = [line for line in capsys.readouterr().err.splitlines() if "alert" in line]
+    assert logged == [f"x-post: could not raise an alert: {error}"]
+    assert [entry["error"] for entry in queued(state_home)] == ["403 Forbidden: Duplicate content."]
+    assert json.loads(api.calls[-1].request.body) == {"text": "again"}
+
+
+def test_an_alert_command_that_succeeds_logs_nothing_it_wrote(api, credentials, config_home, clock, ids, capsys):
+    alert_in(config_home, "\"sh -c 'echo chatter; echo chatter >&2'\"")
+    hold(api, clock, "hello")
+    assert "chatter" not in (err := capsys.readouterr().err)
+    assert "could not raise an alert" not in err
+
+
+def test_an_alert_command_that_leaves_something_running_is_not_waited_for(
+    api, credentials, config_home, clock, ids, tmp_path, capsys
+):
+    released = tmp_path / "released"
+    alert_in(config_home, f"\"sh -c 'until [ -e {released} ]; do sleep 0.05; done & exit 3'\"")
+    try:
+        hold(api, clock, "hello")
+    finally:
+        released.touch()
+    assert "could not raise an alert: sh exited with status 3\n" in capsys.readouterr().err
+
+
 def test_other_runs_warn_while_a_scheduled_post_is_held(api, credentials, clock, capsys):
     hold(api, clock, "one")
     capsys.readouterr()

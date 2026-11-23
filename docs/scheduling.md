@@ -86,7 +86,7 @@ To hear about a hold as it happens, set `alert` in `~/.config/x-post/config.toml
 alert = "notify-send --urgency=critical"
 ```
 
-A script of your own there can route it however you like: a desktop notification at the desk, a phone push when you're away. Without the setting there's no alert, only the journal line and the reminder. If the alert can't go out, the journal says so and the post is held all the same.
+A script of your own there can route it however you like: a desktop notification at the desk, a phone push when you're away. Without the setting there's no alert, only the journal line and the reminder. If the alert can't go out (the command doesn't start, takes over a minute, or exits with an error status), the journal says so and the post is held all the same.
 
 ## The timer
 

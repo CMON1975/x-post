@@ -820,7 +820,14 @@ def alert(title: str, body: str) -> None:
         if not isinstance(command, str) or not (words := shlex.split(command)):
             raise ValueError(f"alert in {path} isn't a command: {command!r}")
         run = [os.path.expanduser(words[0]), *words[1:], title, body]
-        subprocess.run(run, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        # A file, not a pipe: something the command leaves running would hold a pipe open.
+        with tempfile.TemporaryFile() as stderr:
+            result = subprocess.run(run, stdout=subprocess.DEVNULL, stderr=stderr, timeout=60)
+            stderr.seek(0)
+            lines = stderr.read().decode(errors="replace").strip().splitlines()
+        if result.returncode != 0:
+            reason = f": {lines[-1]}" if lines else ""
+            raise ValueError(f"{words[0]} exited with status {result.returncode}{reason}")
     except (OSError, ValueError, subprocess.TimeoutExpired) as e:
         print(f"x-post: could not raise an alert: {e}", file=sys.stderr)
 
